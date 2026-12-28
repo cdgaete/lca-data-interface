@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 from pathlib import Path
 
 import pytest
+import requests
 
 from lca_data_interface import CommonsServer, download_file
-from lca_data_interface.errors import ServiceError, ShortDownload, UnexpectedFile
-from tests.stub import StubServer
+from lca_data_interface.errors import ServiceError, ShortDownload, Stalled, UnexpectedFile
+from tests.stub import Fault, StubServer
 
 GITHUB_ADDRESS = (
     "https://raw.githubusercontent.com/FLCAC-admin/uslci-content/"
@@ -70,6 +72,87 @@ def test_a_short_body_leaves_nothing_and_the_next_whole_call_succeeds(
     stub.route("GET", "/f", 200, b"hello", {"Content-Length": "5"})
     got = download_file(address, "a.bin")
     assert (got.path.read_bytes(), got.size) == (b"hello", 5)
+
+
+def test_a_compressed_answer_lands_as_the_file_it_carries(stub: StubServer, cache: Path) -> None:
+    """`Content-Length` counts the compressed bytes, and the file is the body they decode to."""
+    body = b"x" * 100_000
+    sent = gzip.compress(body)
+    stub.route(
+        "GET", "/f", 200, sent, {"Content-Encoding": "gzip", "Content-Length": str(len(sent))}
+    )
+    wanted = hashlib.sha256(body).hexdigest()
+    got = download_file(stub.base + "/f", "a.bin", sha256=wanted)
+    assert got.path.read_bytes() == body
+    assert (got.size, got.sha256) == (100_000, wanted)
+
+
+def test_a_compressed_answer_cut_short_counts_the_bytes_that_were_sent(
+    stub: StubServer, cache: Path
+) -> None:
+    """A compressed body that stops short is a `ShortDownload` in the length's own bytes."""
+    sent = gzip.compress(b"x" * 100_000)
+    stub.route(
+        "GET", "/f", 200, sent[:60], {"Content-Encoding": "gzip", "Content-Length": str(len(sent))}
+    )
+    with pytest.raises(ShortDownload) as raised:
+        download_file(stub.base + "/f", "a.bin")
+    assert (raised.value.expected, raised.value.received) == (len(sent), 60)
+    assert not list(cache.rglob("a.bin"))
+
+
+def test_an_answer_that_does_not_decode_names_its_encoding(stub: StubServer, cache: Path) -> None:
+    """A whole body that is not what its `Content-Encoding` says is no short download."""
+    stub.route("GET", "/f", 200, b"n" * 40, {"Content-Encoding": "gzip", "Content-Length": "40"})
+    with pytest.raises(ServiceError) as raised:
+        download_file(stub.base + "/f", "a.bin")
+    assert raised.value.status == 200
+    assert "content-encoding: gzip" in str(raised.value)
+
+
+def test_a_chunked_answer_is_whole_whatever_length_it_announces(
+    stub: StubServer, cache: Path
+) -> None:
+    """The chunks say where the body ends, and a `Content-Length` beside them says nothing."""
+    stub.route(
+        "GET",
+        "/f",
+        200,
+        b"5\r\nhello\r\n0\r\n\r\n",
+        {"Transfer-Encoding": "chunked", "Content-Length": "15"},
+    )
+    assert download_file(stub.base + "/f", "a.bin").path.read_bytes() == b"hello"
+
+
+def test_a_connection_reset_within_a_body_is_a_short_download(
+    stub: StubServer, cache: Path
+) -> None:
+    """A body the server cuts off names the length it announced, and lands nothing."""
+    stub.route("GET", "/f", 200, b"hel", {"Content-Length": "5"}, fault="resets")
+    with pytest.raises(ShortDownload) as raised:
+        download_file(stub.base + "/f", "a.bin")
+    assert raised.value.expected == 5
+    assert isinstance(raised.value.__cause__, requests.RequestException)
+    assert not list(cache.rglob("a.bin"))
+
+
+@pytest.mark.parametrize("fault", ["silent", "stalls"])
+def test_a_connection_that_goes_silent_is_given_up_and_the_next_call_succeeds(
+    stub: StubServer,
+    cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Fault,
+) -> None:
+    """Silence before the answer or within its body ends the call, saying how long it waited."""
+    monkeypatch.setattr("lca_data_interface.transport.READ_SECONDS", 0.2)
+    address = stub.base + "/f"
+    stub.route("GET", "/f", 200, b"hel", {"Content-Length": "5"}, fault=fault)
+    with pytest.raises(Stalled) as raised:
+        download_file(address, "a.bin")
+    assert (raised.value.call, raised.value.seconds) == (f"GET {address}", 0.2)
+    assert not list(cache.rglob("a.bin"))
+    stub.route("GET", "/f", 200, b"hello", {"Content-Length": "5"})
+    assert download_file(address, "a.bin").path.read_bytes() == b"hello"
 
 
 def test_a_body_of_another_hash_is_refused_and_leaves_no_file(

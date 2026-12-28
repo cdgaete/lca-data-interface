@@ -85,6 +85,15 @@ class ShortDownload(LcaDataInterfaceError):
         super().__init__(f"{name} ended after {received} of {expected} bytes")
 
 
+class Stalled(LcaDataInterfaceError):
+    """A connection that sent nothing for as long as a call waits."""
+
+    def __init__(self, call: str, seconds: float) -> None:
+        self.call = call
+        self.seconds = seconds
+        super().__init__(f"{call} stalled: the server sent nothing for {seconds:g} seconds")
+
+
 class UnexpectedFile(LcaDataInterfaceError):
     """The body an address answered does not hash to what the caller stated."""
 

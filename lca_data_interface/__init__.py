@@ -7,7 +7,7 @@ from lca_data_interface.commons import CommonsServer, Release
 from lca_data_interface.files import download_file
 from lca_data_interface.nexus import Database, NexusSession, Pack, PackFile, PackVersion
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "CommonsServer",

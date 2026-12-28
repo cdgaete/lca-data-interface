@@ -19,9 +19,10 @@ from lca_data_interface.errors import (
     MissingField,
     ServiceError,
     ShortDownload,
+    Stalled,
     UnexpectedFile,
 )
-from lca_data_interface.transport import ensure_ok, send
+from lca_data_interface.transport import broken, ensure_ok, send
 
 CHUNK_SIZE: Final = 1024 * 1024
 DIGEST_NAME: Final = "sha256.txt"
@@ -96,13 +97,14 @@ def fetch(
     """Stream the body into `directory` under `name` or its served name, then record its digest.
 
     The length is compared here against the `Content-Length` the response announces, so a body
-    that stops short is reported with the bytes it reached rather than by urllib3. A stated
-    `sha256` is compared with the digest of the body before it takes its final name.
+    that stops short is reported with the bytes it reached rather than by urllib3. Both count the
+    bytes the server sent, which a compressed answer decodes to more of. A stated `sha256` is
+    compared with the digest of the body before it takes its final name.
     """
     response = send(session, "GET", url, call=call, stream=True)
     ensure_ok(response, call=call)
     name = _served_name(response, call=call, name=name)
-    announced = response.headers.get("Content-Length")
+    announced = _announced(response)
     response.raw.enforce_content_length = False
     folder = on_disk(directory)
     part = folder / f"{name}.part"
@@ -117,9 +119,9 @@ def fetch(
                     digest.update(chunk)
                     received += len(chunk)
             except requests.RequestException as error:
-                raise _interrupted(call, name, announced, received, error) from error
-        if announced is not None and received != int(announced):
-            raise ShortDownload(name, int(announced), received)
+                raise _interrupted(response, name, announced, error, call=call) from error
+        if announced is not None and response.raw.tell() != announced:
+            raise ShortDownload(name, announced, response.raw.tell())
         digest_hex = digest.hexdigest()
         if sha256 is not None and digest_hex != sha256:
             part.unlink()
@@ -172,16 +174,25 @@ def _plain_name(name: str, *, call: str, status: int, subject: str) -> str:
     return name
 
 
+def _announced(response: requests.Response) -> int | None:
+    """The bytes the response says its body sends, or `None` when its chunks say where it ends."""
+    length = response.headers.get("Content-Length")
+    return None if length is None or response.raw.chunked else int(length)
+
+
 def _interrupted(
-    call: str,
+    response: requests.Response,
     name: str,
-    announced: str | None,
-    received: int,
+    announced: int | None,
     error: requests.RequestException,
+    *,
+    call: str,
 ) -> LcaDataInterfaceError:
-    """The error for a body that stopped before the length its response announced."""
-    return (
-        ServiceError(call, None, str(error))
-        if announced is None
-        else ShortDownload(name, int(announced), received)
-    )
+    """The error for a body that broke off: `ShortDownload` when it ended before its announced
+    length, else what `broken` names."""
+    if isinstance(error, requests.exceptions.ContentDecodingError):
+        return ServiceError(call, response.status_code, str(error))
+    failure = broken(error, call=call)
+    if announced is None or isinstance(failure, Stalled):
+        return failure
+    return ShortDownload(name, announced, response.raw.tell())
