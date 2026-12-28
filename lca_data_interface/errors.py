@@ -85,6 +85,18 @@ class ShortDownload(LcaDataInterfaceError):
         super().__init__(f"{name} ended after {received} of {expected} bytes")
 
 
+class UnexpectedFile(LcaDataInterfaceError):
+    """The body an address answered does not hash to what the caller stated."""
+
+    def __init__(self, address: str, expected: str, received: str) -> None:
+        self.address = address
+        self.expected = expected
+        self.received = received
+        super().__init__(
+            f"{address} answered a body with SHA-256 {received}, not the stated {expected}"
+        )
+
+
 class CacheUnwritable(LcaDataInterfaceError):
     """A cache file the system refused to write, with its path and that path's length."""
 

@@ -5,11 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, cast
-from urllib.parse import urlparse
 
 import requests
 
-from lca_data_interface.cache import Downloaded, cache_dir, cached, fetch
+from lca_data_interface.cache import Downloaded, cache_dir, cached, fetch, host_of
 from lca_data_interface.errors import NotOnServer
 from lca_data_interface.fields import field
 from lca_data_interface.transport import ensure_ok, json_of, new_session, send
@@ -57,7 +56,7 @@ class CommonsServer:
     def download(self, group: str, name: str, commit: str) -> Downloaded:
         """One released commit's file, from the cache or downloaded into it."""
         directory = (
-            cache_dir() / "commons" / _host(self.base) / group / name / commit[:COMMIT_DIGITS]
+            cache_dir() / "commons" / host_of(self.base) / group / name / commit[:COMMIT_DIGITS]
         )
         held = cached(directory)
         if held is not None:
@@ -95,8 +94,3 @@ def _refuse_missing(
 def _released_at(milliseconds: int) -> datetime:
     """The UTC instant a count of milliseconds since the epoch names."""
     return datetime.fromtimestamp(milliseconds / 1000, tz=UTC)
-
-
-def _host(base: str) -> str:
-    """The host of a server's address, which names its directory in the cache."""
-    return str(urlparse(base).hostname)

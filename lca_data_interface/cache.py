@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlparse
 
 import platformdirs
 import requests
@@ -18,6 +19,7 @@ from lca_data_interface.errors import (
     MissingField,
     ServiceError,
     ShortDownload,
+    UnexpectedFile,
 )
 from lca_data_interface.transport import ensure_ok, send
 
@@ -59,6 +61,14 @@ def on_disk(path: Path, *, platform: str = sys.platform) -> Path:
     return Path(extended(str(path.absolute()))) if platform == "win32" else path
 
 
+def host_of(address: str) -> str:
+    """The host an address names, which names its directory in the cache."""
+    host = urlparse(address).hostname
+    if host is None:
+        raise ServiceError(f"GET {address}", None, f"the address names no host: {address}")
+    return host
+
+
 def cached(directory: Path) -> Downloaded | None:
     """The file `sha256.txt` names, when its bytes hash to the digest written there."""
     folder = on_disk(directory)
@@ -80,15 +90,18 @@ def fetch(
     directory: Path,
     *,
     call: str,
+    name: str | None = None,
+    sha256: str | None = None,
 ) -> Downloaded:
-    """Stream the body into `directory` under its served name, then record its digest.
+    """Stream the body into `directory` under `name` or its served name, then record its digest.
 
     The length is compared here against the `Content-Length` the response announces, so a body
-    that stops short is reported with the bytes it reached rather than by urllib3.
+    that stops short is reported with the bytes it reached rather than by urllib3. A stated
+    `sha256` is compared with the digest of the body before it takes its final name.
     """
     response = send(session, "GET", url, call=call, stream=True)
     ensure_ok(response, call=call)
-    name = _served_name(response, call=call)
+    name = _served_name(response, call=call, name=name)
     announced = response.headers.get("Content-Length")
     response.raw.enforce_content_length = False
     folder = on_disk(directory)
@@ -107,15 +120,19 @@ def fetch(
                 raise _interrupted(call, name, announced, received, error) from error
         if announced is not None and received != int(announced):
             raise ShortDownload(name, int(announced), received)
+        digest_hex = digest.hexdigest()
+        if sha256 is not None and digest_hex != sha256:
+            part.unlink()
+            raise UnexpectedFile(url, sha256, digest_hex)
         path = folder / name
         part.replace(path)
         (folder / DIGEST_NAME).write_text(
-            f"{digest.hexdigest()}{DIGEST_SEPARATOR}{name}\n", encoding="utf-8"
+            f"{digest_hex}{DIGEST_SEPARATOR}{name}\n", encoding="utf-8"
         )
     except OSError as error:
         unwritable = str(directory / f"{name}.part")
         raise CacheUnwritable(unwritable, len(unwritable), str(error)) from error
-    return Downloaded(path, received, digest.hexdigest())
+    return Downloaded(path, received, digest_hex)
 
 
 def _digest(path: Path) -> str:
@@ -127,19 +144,31 @@ def _digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _served_name(response: requests.Response, *, call: str) -> str:
-    """The file name `Content-Disposition` serves, taken whole or refused."""
+def _served_name(response: requests.Response, *, call: str, name: str | None = None) -> str:
+    """The given `name` or the one `Content-Disposition` serves, refused unless plain."""
+    if name is not None:
+        return _plain_name(
+            name,
+            call=call,
+            status=response.status_code,
+            subject="the given name is not a plain file name",
+        )
     header = response.headers.get("Content-Disposition")
     if header is None:
         raise MissingField(call, "Content-Disposition")
     _, _, parameter = header.partition("filename=")
-    name = parameter.strip().strip('"')
-    if Path(name).name != name or not name:
-        raise ServiceError(
-            call,
-            response.status_code,
-            f"Content-Disposition serves no file name this cache can hold: {header}",
-        )
+    return _plain_name(
+        parameter.strip().strip('"'),
+        call=call,
+        status=response.status_code,
+        subject=f"Content-Disposition serves no file name this cache can hold ({header})",
+    )
+
+
+def _plain_name(name: str, *, call: str, status: int, subject: str) -> str:
+    """`name` when it is one plain file name, else a `ServiceError` naming `subject`."""
+    if not name or Path(name).name != name:
+        raise ServiceError(call, status, f"{subject}: {name}")
     return name
 
 
