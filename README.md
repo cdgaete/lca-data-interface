@@ -23,6 +23,23 @@ print(newest.version, newest.released_at)
 print(downloaded.path, downloaded.size, downloaded.sha256)
 ```
 
+## One file by its address
+
+`download_file(address, name, sha256=None)` downloads the file at `address` into the cache under `name`, or answers the cached file without a request. GitHub serves its files with no `Content-Disposition`, so the name is given here rather than read from the answer; a name holding a path is refused. The cache directory is `files/<host>/<first 12 hex digits of the SHA-256 of the whole address>`, so two addresses ending in one name are kept apart. An address that is not `http` or `https` or names no host is refused before any request. A redirect is followed, a body shorter than its `Content-Length` is a `ShortDownload`, and a cached file whose bytes changed is downloaded again. When `sha256` is stated, a cached file answers only at that digest and the body is checked before it takes its final name; any other digest raises `UnexpectedFile` and leaves no file in the cache.
+
+```python
+from lca_data_interface import download_file
+
+got = download_file(
+    "https://raw.githubusercontent.com/FLCAC-admin/uslci-content/"
+    "fda1f9603643ed1a0ec5815ddc96a71a7e8b92a6/downloads/"
+    "uslci_v1.2026-09.0_olca2_7_1.zolca",
+    "uslci_v1.2026-09.0_olca2_7_1.zolca",
+    sha256="0ea3d4eddda21d82759d2e43939ea2414e80be07e8b7b45fa888ad73db82f0bb",
+)
+print(got.path, got.size, got.sha256)
+```
+
 ## openLCA Nexus
 
 `NexusSession(account, password, token=None, base="https://nexus.openlca.org")` is a logged-in account, used as a context manager: entering it logs in once, and leaving it logs out. The `token` is the second factor when the account carries one. `NexusSession.from_environment()` takes the account from `NEXUS_USERNAME`, the password from `NEXUS_PASSWORD` and the second factor from `NEXUS_TOKEN`. A session prints as its server and its account, never its password or its token.
@@ -51,6 +68,7 @@ with NexusSession.from_environment() as session:
 
 ```text
 commons/<host>/<group>/<name>/<commit, first 12 characters>/<file>
+files/<host>/<address SHA-256, first 12 characters>/<name>
 nexus/<pack uuid>/licence/<file>
 nexus/<pack uuid>/<version>/<format>/<file>
 ```
@@ -71,12 +89,13 @@ Every error derives from `LcaDataInterfaceError`, and each names in its message 
 | `NotOnServer(repository, commit, detail)` | a Collaboration Server answers 404 for the repository or the commit |
 | `MissingField(call, field)` | an answer lacks a field the client reads, including the served file name of a download |
 | `ShortDownload(name, expected, received)` | a body ended before the length its answer announced |
+| `UnexpectedFile(address, expected, received)` | the body an address answered does not hash to what the caller stated |
 | `CacheUnwritable(path, length, detail)` | the system refuses to write a file in the cache; the message names the path, its length and `LCA_DATA_INTERFACE_CACHE` |
 | `ServiceError(call, status, detail)` | a status of 400 or more, an unreachable host, a body that is not JSON, or a served name the cache cannot hold |
 
 ## Tests
 
-`uv run pytest` runs the suite against a loopback server and a temporary cache, with no network. The two checks in `tests/test_live.py` reach both services and run only with `LCA_DATA_INTERFACE_LIVE=1` and `-m live`.
+`uv run pytest` runs the suite against a loopback server and a temporary cache, with no network. The checks in `tests/test_live.py` reach the live services and run only with `LCA_DATA_INTERFACE_LIVE=1` and `-m live`.
 
 ## Licence
 

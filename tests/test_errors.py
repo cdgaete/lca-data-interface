@@ -14,6 +14,7 @@ from lca_data_interface.errors import (
     ServiceError,
     ShortDownload,
     TokenRequired,
+    UnexpectedFile,
 )
 
 
@@ -28,6 +29,7 @@ def test_every_error_is_one_of_the_package_s_own():
         MissingField("GET /ws/user/downloads", "packs"),
         ShortDownload("a.zip", 10, 4),
         ServiceError("GET /x", 500, "boom"),
+        UnexpectedFile("https://example.org/f", "a" * 64, "b" * 64),
     ):
         assert isinstance(error, LcaDataInterfaceError)
 
@@ -59,6 +61,12 @@ def test_a_pack_entry_the_catalog_lacks_names_what_was_asked_and_what_the_pack_h
 def test_a_short_download_names_the_file_and_both_lengths():
     message = str(ShortDownload("a.zip", 10, 4))
     assert "a.zip" in message and "10" in message and "4" in message
+
+
+def test_an_unexpected_file_names_its_address_and_both_hashes():
+    message = str(UnexpectedFile("https://example.org/f", "a" * 64, "b" * 64))
+    assert "https://example.org/f" in message
+    assert "a" * 64 in message and "b" * 64 in message
 
 
 def test_the_version_is_the_package_s():

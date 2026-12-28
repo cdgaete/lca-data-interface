@@ -1,4 +1,4 @@
-"""The live checks: one release the Commons serves, and BAFU's ecoSpold pack at openLCA Nexus."""
+"""The live checks: the Commons, openLCA Nexus, and the USLCI publisher's copy on GitHub."""
 
 from __future__ import annotations
 
@@ -6,13 +6,20 @@ import os
 
 import pytest
 
-from lca_data_interface import CommonsServer, NexusSession
+from lca_data_interface import CommonsServer, NexusSession, download_file
 
 COMMONS_GROUP = "Federal_LCA_Commons"
 COMMONS_NAME = "IPCC_GWP"
 COMMONS_COMMIT = "f0f90ef2f056be6e1686df0858a57b66ecfa2a62"
 BAFU_ECOSPOLD = "c068d31e-7268-4926-8720-b8f9b4648492"
 BAFU_ZOLCA = "c31fbb3c-ff98-4f50-8ceb-737ef690ce90"
+USLCI_ADDRESS = (
+    "https://raw.githubusercontent.com/FLCAC-admin/uslci-content/"
+    "fda1f9603643ed1a0ec5815ddc96a71a7e8b92a6/downloads/"
+    "uslci_v1.2026-09.0_olca2_7_1.zolca"
+)
+USLCI_NAME = "uslci_v1.2026-09.0_olca2_7_1.zolca"
+USLCI_SHA256 = "0ea3d4eddda21d82759d2e43939ea2414e80be07e8b7b45fa888ad73db82f0bb"
 
 
 @pytest.fixture(autouse=True)
@@ -55,3 +62,10 @@ def test_nexus_serves_bafu_s_ecospold_pack_at_its_measured_hash() -> None:
             if version.number == 2
             for served in version.files
         )
+
+
+@pytest.mark.live
+def test_the_publisher_serves_the_uslci_database_at_its_pinned_size_and_hash() -> None:
+    """The publisher's copy at its commit, with the profile's size and hash."""
+    got = download_file(USLCI_ADDRESS, USLCI_NAME, sha256=USLCI_SHA256)
+    assert (got.size, got.sha256) == (21123149, USLCI_SHA256)
