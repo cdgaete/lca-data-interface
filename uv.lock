@@ -274,6 +274,7 @@ source = { editable = "." }
 dependencies = [
     { name = "platformdirs" },
     { name = "requests" },
+    { name = "urllib3" },
 ]
 
 [package.dev-dependencies]
@@ -289,6 +290,7 @@ dev = [
 requires-dist = [
     { name = "platformdirs", specifier = ">=4.11,<5" },
     { name = "requests", specifier = ">=2.34,<3" },
+    { name = "urllib3", specifier = ">=2,<3" },
 ]
 
 [package.metadata.requires-dev]

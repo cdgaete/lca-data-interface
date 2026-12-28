@@ -13,6 +13,7 @@ from lca_data_interface.errors import (
     NotOnServer,
     ServiceError,
     ShortDownload,
+    Stalled,
     TokenRequired,
     UnexpectedFile,
 )
@@ -29,6 +30,7 @@ def test_every_error_is_one_of_the_package_s_own():
         MissingField("GET /ws/user/downloads", "packs"),
         ShortDownload("a.zip", 10, 4),
         ServiceError("GET /x", 500, "boom"),
+        Stalled("GET /x", 120.0),
         UnexpectedFile("https://example.org/f", "a" * 64, "b" * 64),
     ):
         assert isinstance(error, LcaDataInterfaceError)
@@ -71,3 +73,9 @@ def test_an_unexpected_file_names_its_address_and_both_hashes():
 
 def test_the_version_is_the_package_s():
     assert lca_data_interface.__version__ == version("lca-data-interface")
+
+
+def test_a_stalled_call_names_itself_and_how_long_it_waited():
+    assert str(Stalled("GET /x", 120.0)) == (
+        "GET /x stalled: the server sent nothing for 120 seconds"
+    )

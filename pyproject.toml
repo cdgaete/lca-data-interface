@@ -10,6 +10,7 @@ license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "requests>=2.34,<3",
     "platformdirs>=4.11,<5",
+    "urllib3>=2,<3",
 ]
 
 [project.urls]

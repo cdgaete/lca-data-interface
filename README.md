@@ -25,7 +25,7 @@ print(downloaded.path, downloaded.size, downloaded.sha256)
 
 ## One file by its address
 
-`download_file(address, name, sha256=None)` downloads the file at `address` into the cache under `name`, or answers the cached file without a request. GitHub serves its files with no `Content-Disposition`, so the name is given here rather than read from the answer; a name holding a path is refused. The cache directory is `files/<host>/<first 12 hex digits of the SHA-256 of the whole address>`, so two addresses ending in one name are kept apart. An address that is not `http` or `https` or names no host is refused before any request. A redirect is followed, a body shorter than its `Content-Length` is a `ShortDownload`, and a cached file whose bytes changed is downloaded again. When `sha256` is stated, a cached file answers only at that digest and the body is checked before it takes its final name; any other digest raises `UnexpectedFile` and leaves no file in the cache.
+`download_file(address, name, sha256=None)` downloads the file at `address` into the cache under `name`, or answers the cached file without a request. GitHub serves its files with no `Content-Disposition`, so the name is given here rather than read from the answer; a name holding a path is refused. The cache directory is `files/<host>/<first 12 hex digits of the SHA-256 of the whole address>`, so two addresses ending in one name are kept apart. An address that is not `http` or `https` or names no host is refused before any request. A redirect is followed, a body shorter than its `Content-Length` is a `ShortDownload`, a compressed answer lands as the file it carries, and a cached file whose bytes changed is downloaded again. When `sha256` is stated, a cached file answers only at that digest and the body is checked before it takes its final name; any other digest raises `UnexpectedFile` and leaves no file in the cache.
 
 ```python
 from lca_data_interface import download_file
@@ -77,7 +77,7 @@ On Windows every path the cache reads and writes, and the `path` a `Downloaded` 
 
 ## Errors
 
-Every error derives from `LcaDataInterfaceError`, and each names in its message what a caller can act on.
+Every error derives from `LcaDataInterfaceError`, and each names in its message what a caller can act on. A host has 30 seconds to accept a connection. A download takes as long as it needs, and one that goes silent for 120 seconds is given up.
 
 | Error | Raised when |
 | --- | --- |
@@ -89,9 +89,10 @@ Every error derives from `LcaDataInterfaceError`, and each names in its message 
 | `NotOnServer(repository, commit, detail)` | a Collaboration Server answers 404 for the repository or the commit |
 | `MissingField(call, field)` | an answer lacks a field the client reads, including the served file name of a download |
 | `ShortDownload(name, expected, received)` | a body ended before the length its answer announced |
+| `Stalled(call, seconds)` | the server sent nothing for 120 seconds, before its answer or within a body |
 | `UnexpectedFile(address, expected, received)` | the body an address answered does not hash to what the caller stated |
 | `CacheUnwritable(path, length, detail)` | the system refuses to write a file in the cache; the message names the path, its length and `LCA_DATA_INTERFACE_CACHE` |
-| `ServiceError(call, status, detail)` | a status of 400 or more, an unreachable host, a body that is not JSON, or a served name the cache cannot hold |
+| `ServiceError(call, status, detail)` | a status of 400 or more, an unreachable host, a body that is not JSON or does not decode, or a served name the cache cannot hold |
 
 ## Tests
 
